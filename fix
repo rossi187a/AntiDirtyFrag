@@ -1,0 +1,76 @@
+#!/bin/bash
+set -euo pipefail
+
+echo "[+] Hardening system against RXRPC / keyring / namespace LPE chains"
+
+# -----------------------------
+# 1. RXRPC / AF_RXRPC deaktivieren
+# -----------------------------
+echo "[+] Blacklisting rxrpc module"
+cat >/etc/modprobe.d/blacklist-rxrpc.conf <<EOF
+blacklist rxrpc
+blacklist af_rxrpc
+EOF
+
+echo "[+] Prevent auto-loading kernel modules for rxrpc"
+echo "install rxrpc /bin/false" >> /etc/modprobe.d/blacklist-rxrpc.conf
+echo "install af_rxrpc /bin/false" >> /etc/modprobe.d/blacklist-rxrpc.conf
+
+# -----------------------------
+# 2. Restrict unprivileged namespaces (wichtig gegen namespace escalation paths)
+# -----------------------------
+echo "[+] Disabling unprivileged user namespaces"
+cat >/etc/sysctl.d/99-lpe-hardening.conf <<EOF
+kernel.unprivileged_userns_clone = 0
+user.max_user_namespaces = 0
+EOF
+
+# -----------------------------
+# 3. Kernel hardening flags
+# -----------------------------
+cat >>/etc/sysctl.d/99-lpe-hardening.conf <<EOF
+kernel.kptr_restrict = 2
+kernel.dmesg_restrict = 1
+kernel.perf_event_paranoid = 3
+kernel.kexec_load_disabled = 1
+EOF
+
+# -----------------------------
+# 4. Restrict keyring-related attack surface
+# -----------------------------
+echo "[+] Restricting keyctl usage"
+cat >>/etc/sysctl.d/99-lpe-hardening.conf <<EOF
+kernel.keys.maxkeys = 200
+kernel.keys.maxbytes = 20000
+EOF
+
+# -----------------------------
+# 5. Lock module loading (strong mitigation)
+# -----------------------------
+echo "[+] Locking kernel module loading (IMPORTANT: reboot required)"
+echo 1 > /proc/sys/kernel/modules_disabled || true
+
+# -----------------------------
+# 6. Strengthen /etc/passwd integrity assumptions
+# -----------------------------
+echo "[+] Protect passwd/shadow integrity (permissions hardening)"
+chown root:root /etc/passwd /etc/shadow
+chmod 644 /etc/passwd
+chmod 640 /etc/shadow
+
+# -----------------------------
+# 7. Disable risky AF_ALG exposure (optional but relevant to ESP path)
+# -----------------------------
+echo "[+] Blacklisting af_alg (optional - may break crypto services)"
+cat >>/etc/modprobe.d/blacklist-afalg.conf <<EOF
+blacklist algif_hash
+blacklist algif_skcipher
+EOF
+
+# -----------------------------
+# 8. Apply sysctl
+# -----------------------------
+echo "[+] Applying sysctl settings"
+sysctl --system
+
+echo "[✓] Hardening complete. REBOOT REQUIRED."
