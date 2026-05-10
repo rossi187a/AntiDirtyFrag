@@ -74,3 +74,5 @@ echo "[+] Applying sysctl settings"
 sysctl --system
 
 echo "[✓] Hardening complete. REBOOT REQUIRED."
+
+#Restart System after executing
